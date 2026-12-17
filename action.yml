@@ -1,0 +1,67 @@
+name: "FaultChoke Distributed Reliability & Concurrency Gate"
+author: "Past Light"
+description: "100% offline payment idempotency, retry-storm, timeout, @Transactional & async-leak gate with Job Summary & SARIF."
+
+branding:
+  icon: "activity"
+  color: "red"
+
+inputs:
+  mode:
+    description: "Scan mode: diff (git diff against base-ref) or workspace (scan supported backend files under path)."
+    required: false
+    default: "diff"
+  path:
+    description: "Target directory or file path to audit."
+    required: false
+    default: "."
+  base-ref:
+    description: "Base git ref for diff mode. Defaults to GITHUB_BASE_REF, origin/main, or HEAD~1."
+    required: false
+    default: ""
+  sarif-file:
+    description: "Output path for SARIF 2.1.0 report."
+    required: false
+    default: "faultchoke.sarif.json"
+  fail-on-critical:
+    description: "Fail the workflow step when CRITICAL reliability traps are detected (true or false)."
+    required: false
+    default: "true"
+  write-summary:
+    description: "Write a clean Markdown Outage Blast-Radius report to GITHUB_STEP_SUMMARY (true or false)."
+    required: false
+    default: "true"
+
+outputs:
+  verdict:
+    description: "Audit verdict: PASS, WARN, or BLOCK."
+    value: ${{ steps.audit.outputs.verdict }}
+  modes-at-risk:
+    description: "Number of production outage modes at risk (0 to 5)."
+    value: ${{ steps.audit.outputs.modes-at-risk }}
+  findings-count:
+    description: "Total active reliability findings."
+    value: ${{ steps.audit.outputs.findings-count }}
+  critical-count:
+    description: "Number of CRITICAL blocking outage traps."
+    value: ${{ steps.audit.outputs.critical-count }}
+  sarif-file:
+    description: "Path to the generated SARIF 2.1.0 file."
+    value: ${{ steps.audit.outputs.sarif-file }}
+
+runs:
+  using: "composite"
+  steps:
+    - id: audit
+      shell: python
+      env:
+        FC_MODE: ${{ inputs.mode }}
+        FC_PATH: ${{ inputs.path }}
+        FC_BASE_REF: ${{ inputs.base-ref }}
+        FC_SARIF_FILE: ${{ inputs.sarif-file }}
+        FC_FAIL_ON_CRITICAL: ${{ inputs.fail-on-critical }}
+        FC_WRITE_SUMMARY: ${{ inputs.write-summary }}
+      run: |
+        import os, runpy
+        script = os.path.join(os.environ["GITHUB_ACTION_PATH"], "src", "gate.py")
+        runpy.run_path(script, run_name="__main__")

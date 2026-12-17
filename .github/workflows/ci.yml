@@ -1,0 +1,172 @@
+name: CI
+
+on:
+  push:
+    branches: ["main"]
+  pull_request:
+    branches: ["main"]
+
+jobs:
+  verify:
+    strategy:
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Validate action.yml Marketplace metadata
+        shell: python
+        run: |
+          import pathlib, re
+          txt = pathlib.Path("action.yml").read_text(encoding="utf-8")
+          m_desc = re.search(r'^description:\s*"([^"]+)"', txt, re.M)
+          assert m_desc and len(m_desc.group(1)) <= 125
+          assert 'using: "composite"' in txt
+          assert 'icon: "activity"' in txt and 'color: "red"' in txt
+          print("ACTION_YML_OK")
+      - name: Create synthetic dirty and clean distributed reliability fixtures
+        shell: python
+        run: |
+          import pathlib
+          dirty = pathlib.Path("_ci_dirty")
+          dirty.mkdir(exist_ok=True)
+          (dirty / "BillingService.java").write_text(
+              "public class BillingService {\n"
+              "  @Transactional\n"
+              "  public void settle(String orderId, long cents) {\n"
+              "    stripe.charges.create(params);\n"
+              "    restTemplate.postForEntity(url, orderId, String.class);\n"
+              "    this.audit(orderId);\n"
+              "  }\n"
+              "  @Transactional\n"
+              "  public void audit(String orderId) {\n"
+              "    try { repo.save(orderId); } catch (Exception e) { }\n"
+              "  }\n"
+              "  @Retryable(maxAttempts = 5, include = {IllegalArgumentException.class})\n"
+              "  public void charge(String orderId) {\n"
+              "    httpClient.post(url, orderId);\n"
+              "  }\n"
+              "  public void workers() {\n"
+              "    Executors.newCachedThreadPool();\n"
+              "    HttpClient.newHttpClient();\n"
+              "    lock.lock();\n"
+              "    synchronized (a) { synchronized (b) { future.get(); } }\n"
+              "  }\n"
+              "}\n",
+              encoding="utf-8",
+          )
+          (dirty / "worker.py").write_text(
+              "import time, requests\n"
+              "@retry(wait=wait_fixed(2))\n"
+              "def sync(payload):\n"
+              "    while True:\n"
+              "        try:\n"
+              "            return requests.post(url, json=payload)\n"
+              "        except Exception:\n"
+              "            time.sleep(2)\n"
+              "async def handle(ev):\n"
+              "    time.sleep(1)\n",
+              encoding="utf-8",
+          )
+          (dirty / "handler.go").write_text(
+              "func Handle(w http.ResponseWriter, r *http.Request) {\n"
+              "    ctx := context.Background()\n"
+              "    resp, err := http.Get(url)\n"
+              "    if err != nil { return }\n"
+              "    for _, x := range items {\n"
+              "        go func(v string) { run(ctx, v) }(x)\n"
+              "    }\n"
+              "}\n",
+              encoding="utf-8",
+          )
+          (dirty / "consumer.ts").write_text(
+              'consumer.on("message", async (msg) => {\n'
+              '  const raw = fs.readFileSync("/tmp/cfg.json", "utf8");\n'
+              '  await fetch("https://api.internal/ship", { method: "POST" });\n'
+              '  await db.insert(msg.id);\n'
+              "});\n",
+              encoding="utf-8",
+          )
+          clean = pathlib.Path("_ci_clean")
+          clean.mkdir(exist_ok=True)
+          (clean / "safe.py").write_text(
+              "import asyncio, httpx\n"
+              "async def fetch_order(url):\n"
+              "    async with httpx.AsyncClient(timeout=5.0) as client:\n"
+              "        return await client.get(url)\n",
+              encoding="utf-8",
+          )
+          (clean / "safe.go").write_text(
+              "func Handle(w http.ResponseWriter, r *http.Request) {\n"
+              "    ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)\n"
+              "    defer cancel()\n"
+              "    client := &http.Client{Timeout: 5 * time.Second}\n"
+              "    req, _ := http.NewRequestWithContext(ctx, \"GET\", url, nil)\n"
+              "    resp, err := client.Do(req)\n"
+              "    if err != nil { return }\n"
+              "    defer resp.Body.Close()\n"
+              "}\n",
+              encoding="utf-8",
+          )
+      - name: Run Action on dirty outage fixture (expect BLOCK + 5/5 modes at risk)
+        id: dirty_run
+        uses: ./
+        with:
+          mode: workspace
+          path: _ci_dirty
+          sarif-file: _ci_dirty.sarif.json
+          fail-on-critical: "false"
+      - name: Assert dirty SARIF, all 16 rules, and blocking exit
+        shell: python
+        env:
+          VERDICT: ${{ steps.dirty_run.outputs.verdict }}
+          MODES: ${{ steps.dirty_run.outputs.modes-at-risk }}
+        run: |
+          import json, os, pathlib, subprocess, sys
+          assert os.environ["VERDICT"] == "BLOCK"
+          assert int(os.environ["MODES"]) == 5
+          rules = {r["ruleId"] for r in json.loads(pathlib.Path("_ci_dirty.sarif.json").read_text(encoding="utf-8"))["runs"][0]["results"]}
+          expected = {
+              "FC-IDEM-PAYMENT-KEY",
+              "FC-IDEM-RETRY-NONIDEM",
+              "FC-IDEM-CONSUMER-NO-DEDUP",
+              "FC-RETRY-UNBOUNDED",
+              "FC-RETRY-FIXED-SLEEP",
+              "FC-RETRY-CLIENT-ERRORS",
+              "FC-TIMEOUT-HTTP-MISSING",
+              "FC-TIMEOUT-LOCK-WAIT",
+              "FC-POOL-UNBOUNDED-EXEC",
+              "FC-TX-EXTERNAL-IO",
+              "FC-TX-SELF-INVOCATION",
+              "FC-TX-BROAD-SWALLOW",
+              "FC-ASYNC-EVENTLOOP-BLOCK",
+              "FC-GO-RESP-BODY-LEAK",
+              "FC-GO-GOROUTINE-UNBOUNDED",
+              "FC-CONC-DEADLOCK-ORDER",
+          }
+          assert expected <= rules, f"Missing rules: {expected - rules}"
+          env = dict(os.environ)
+          env.update({"FC_MODE": "workspace", "FC_PATH": "_ci_dirty", "FC_FAIL_ON_CRITICAL": "true", "FC_SARIF_FILE": "_ci_block.sarif.json"})
+          proc = subprocess.run([sys.executable, "src/gate.py"], env=env, capture_output=True, text=True)
+          assert proc.returncode == 1
+          print("DIRTY_RED_OK", len(rules))
+      - name: Run Action on clean resilient fixture (expect PASS)
+        id: clean_run
+        uses: ./
+        with:
+          mode: workspace
+          path: _ci_clean
+          sarif-file: _ci_clean.sarif.json
+          fail-on-critical: "true"
+      - name: Assert clean PASS verdict
+        shell: python
+        env:
+          VERDICT: ${{ steps.clean_run.outputs.verdict }}
+          CNT: ${{ steps.clean_run.outputs.findings-count }}
+        run: |
+          import os
+          assert os.environ["VERDICT"] == "PASS" and int(os.environ["CNT"]) == 0
+          print("CLEAN_GREEN_OK")
