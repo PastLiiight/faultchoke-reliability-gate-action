@@ -42,7 +42,7 @@ Commit a `.faultchoke-baseline.json` file (matching the JetBrains plugin format 
 
 ## Local IDE Pre-Commit Blocking & Zero-Port MCP
 
-Catch outage traps inside **IntelliJ IDEA, PyCharm, WebStorm, GoLand, and Rider** before `git commit` and expose deterministic reliability checks to Claude Code / Cursor over a local zero-port `stdio` MCP server with [FaultChoke for JetBrains IDEs](https://plugins.jetbrains.com/search?search=FaultChoke).
+Catch outage traps inside **IntelliJ IDEA, PyCharm, WebStorm, GoLand, and Rider** before `git commit` and expose deterministic reliability checks to Claude Code / Cursor over a local zero-port `stdio` MCP server with [FaultChoke for JetBrains IDEs (#37470)](https://plugins.jetbrains.com/plugin/37470-faultchoke--idempotency-retry-storm--concurrency-gate--mcp) ([60fps Demo](https://youtu.be/SNnoxRFWKQo)).
 
 ## License
 

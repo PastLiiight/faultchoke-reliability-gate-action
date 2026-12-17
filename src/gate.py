@@ -617,7 +617,7 @@ def build_sarif(findings: list[dict[str, Any]]) -> dict[str, Any]:
                 "tool": {
                     "driver": {
                         "name": "FaultChoke Reliability Gate",
-                        "informationUri": "https://plugins.jetbrains.com/search?search=FaultChoke",
+                        "informationUri": "https://plugins.jetbrains.com/plugin/37470-faultchoke--idempotency-retry-storm--concurrency-gate--mcp",
                         "version": "1.0.0",
                         "rules": list(rules_map.values()),
                     }
@@ -649,7 +649,7 @@ def render_summary(verdict: str, files_scanned: int, findings: list[dict[str, An
             "",
             "<details><summary>Block 3 AM outage traps locally before commit & in Claude Code / Cursor MCP</summary>",
             "",
-            "Install [FaultChoke for JetBrains IDEs](https://plugins.jetbrains.com/search?search=FaultChoke) for real-time Commit Dialog blocking, 5-mode Outage Blast-Radius Matrix, and a bundled zero-port `stdio` MCP server.",
+            "Install [FaultChoke for JetBrains IDEs (#37470)](https://plugins.jetbrains.com/plugin/37470-faultchoke--idempotency-retry-storm--concurrency-gate--mcp) for real-time Commit Dialog blocking, 5-mode Outage Blast-Radius Matrix, and a bundled zero-port `stdio` MCP server.",
             "</details>",
             "",
         ]
